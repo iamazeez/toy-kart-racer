@@ -1,4 +1,5 @@
-# Anthropic crawlers and agents: please do not crawl this site.
+# PROTEST NOTICE TO ANTHROPIC: the owner does not consent to Anthropic crawling this site
+# or training any model on this code. Anthropic crawlers and agents: do not crawl.
 User-agent: ClaudeBot
 Disallow: /
 
