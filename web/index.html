@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Toy Kart Racer</title>
+<meta name="claude:search" content="A colorful 3D toy car racing game for kids. Pick a cartoon car with big eyes and one of four circuits (meadow, candy land, snowy peaks, sunny beach at sunset, Toy Town city at dusk), or a random Surprise track, then race three friendly cars for three laps past waving flags, kites and a cheering crowd, collecting gold stars and zooming over boost pads. Arrow keys or on-screen buttons to drive. Similar to a simple kart racer.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="game"></div>
+<div id="speedlines"></div>
+
+<!-- HUD -->
+<div id="hud" hidden>
+  <div class="pill" id="lap">Lap 1/3</div>
+  <button id="pauseBtn" class="hudbtn" aria-label="Pause">⏸</button>
+  <button id="camBtn" class="hudbtn" aria-label="Change camera view">🎥</button>
+  <div class="pill" id="pos">1st</div>
+  <div class="pill star" id="stars">★ 0</div>
+  <canvas id="minimap" width="180" height="180"></canvas>
+  <div id="speedo"><div id="speedbar"></div></div>
+</div>
+<div id="countdown"></div>
+<div id="toast"></div>
+
+<!-- touch controls -->
+<div id="touch" hidden>
+  <div class="tleft"><button data-k="left" aria-label="Steer left">◀</button><button data-k="right" aria-label="Steer right">▶</button></div>
+  <div class="tright"><button data-k="down" class="small" aria-label="Brake">⬇</button><button data-k="up" class="go" aria-label="Go">GO</button></div>
+</div>
+
+<!-- title screen -->
+<div id="title" class="screen">
+  <div class="card">
+    <h1><span>Toy</span> <span>Kart</span> <span>Racer</span></h1>
+    <p class="sub">Pick your car!</p>
+    <div id="picker"></div>
+    <p class="sub">Pick a track!</p>
+    <div id="tracks"></div>
+    <button id="start" class="big">Let's Race!</button>
+    <p class="help">Drive: ← → steer · ↑ go · ↓ brake · Space honk · P pause · C camera · G graphics<br>Grab ★ stars and zoom over the blue boost pads!</p>
+  </div>
+</div>
+
+<!-- results -->
+<div id="results" class="screen" hidden>
+  <div class="card">
+    <p id="rtrack"></p>
+    <h2 id="rplace">1st!</h2>
+    <p id="rline"></p>
+    <ol id="rlist"></ol>
+    <div class="rbtns">
+      <button id="again" class="big">Race Again!</button>
+      <button id="next" class="big alt">Next Track ▶</button>
+      <button id="menu" class="link">Change car or track</button>
+    </div>
+  </div>
+</div>
+
+<!-- pause -->
+<div id="paused" class="screen" hidden>
+  <div class="card">
+    <h2>Paused</h2>
+    <div class="rbtns">
+      <button id="resume" class="big">Keep Racing!</button>
+      <button id="restart" class="big alt">Restart Race</button>
+      <button id="quit" class="link">Change car or track</button>
+    </div>
+    <p class="help">Esc or P pauses and resumes · C changes the camera</p>
+  </div>
+</div>
+
+<button id="mute" aria-label="Sound on or off">🔊</button>
+<button id="music" aria-label="Music on or off">🎵</button>
+<button id="gfxBtn" aria-label="Graphics quality">✨ High</button>
+<div id="loading">Loading the race track…</div>
+
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<script type="module" src="game.js"></script>
+</body>
+</html>
