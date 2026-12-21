@@ -30,4 +30,9 @@ Then open http://127.0.0.1:8765.
 - Country flags: [flag-icons](https://github.com/lipis/flag-icons) (MIT)
 - Dragon kite: Noto Emoji (Apache 2.0)
 - three.js (MIT)
-- Props modelled with Bob; cars, plants, terrain and textures are generated in code; audio is synthesized with the Web Audio API
+- Road, grass, snow, sand and pavement textures: [Poly Haven](https://polyhaven.com) (CC0): asphalt_pit_lane, leafy_grass, snow_02, coast_sand_01, pavement_02
+- Sky lighting (HDRIs): [Poly Haven](https://polyhaven.com) (CC0): kloofendal_48d_partly_cloudy_puresky, snow_field_puresky, belfast_sunset_puresky, aarfontein_dusk
+- Trees: generated with [EZ-Tree](https://github.com/dgreenheck/ez-tree) by Daniel Greenheck (MIT)
+- Nissan GT-R R35 Nismo model: supplied by the repository owner (simplified and compressed for the game)
+- Race car: this work is based on "McLaren P1 GTR 2015" (https://sketchfab.com/3d-models/mclaren-p1-gtr-2015-187bdc110d16417e8a02e71af4ebd8d8) by LC Design (https://sketchfab.com/h.e.l.l.o_), licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/). Simplified, compressed and recoloured for the game.
+- Props modelled with Bob; plants and terrain are generated in code (the built-in toy car is the fallback if the model fails to load); audio is synthesized with the Web Audio API

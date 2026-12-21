@@ -2,9 +2,11 @@
 // cars, plants, terrain and textures are generated in car-model.js, nature.js and gfx.js.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { createSky, createPost, asphaltTex, curbTex, groundTex, pbrCopy } from './gfx.js';
+import { createSky, createPost, asphaltTex, curbTex, groundTex, pbrCopy, loadPhotoTex, roadPhoto, roadLinesTex } from './gfx.js';
 import { buildTerrain, makeNature, grassField, makeClouds, windUniform } from './nature.js';
 import { buildCar } from './car-model.js';
+import { loadRealCars, buildRealCar } from './car-real.js';
+import { plantTrees, updateTrees } from './trees-real.js';
 import KIT_B64 from './kit-glb.js';
 import { createAudio } from './audio.js';
 import { FLAGS, DRAGON } from './svg-assets.js';
@@ -18,10 +20,11 @@ const $ = (id) => document.getElementById(id);
 
 // ---------- racers ----------
 const RACERS = [
-  { name: 'Zippy',   color: 0xff3b4f, css: '#ff3b4f' },
-  { name: 'Bubbles', color: 0x2f7bff, css: '#2f7bff' },
-  { name: 'Sprout',  color: 0x2fd35a, css: '#2fd35a' },
-  { name: 'Sunny',   color: 0xffc014, css: '#ffc014' },
+  // real-car paints; model = which car (car-real.js MODELS), accent = livery stripes and brake calipers
+  { name: 'Papaya',   color: 0xff6a00, css: '#ff6a00', model: 'mclaren', accent: 0x161616 },
+  { name: 'Midnight', color: 0x1b3a86, css: '#1b3a86', model: 'gtr',     accent: 0xc9a03a },
+  { name: 'Silver',   color: 0xbfc4cb, css: '#bfc4cb', model: 'mclaren', accent: 0xc4161c },
+  { name: 'Crimson',  color: 0x8f0d14, css: '#8f0d14', model: 'gtr',     accent: 0x141414 },
 ];
 let chosen = 0;
 try { chosen = Math.min(3, Math.max(0, +localStorage.getItem('kart.car') || 0)); } catch {}
@@ -81,47 +84,43 @@ const MUSH = { parts: ['mush_stem', 'mush_cap', 'mush_dots'], w: 3, s: [1.4, 3],
 const BUSH = { gen: 'bush', style: {}, w: 4, s: [0.8, 1.5], r: 2.2 };
 const ROCK = { gen: 'rock', style: { rock: 0x8a857c, top: 0x56702e }, w: 2, s: [0.9, 2.4], r: 2.5 };
 const HOUSE = { parts: ['house_walls', 'house_roof', 'house_door', 'house_win'], w: 1.2, s: [1.2, 1.6], r: 7, house: true, colors: { 1: [0x4f7bff, 0xff5f7e, 0xffb92e, 0x9b5cff, 0x22c3a6] } };
+// realistic trees (trees-real.js / EZ-Tree): species preset and height range in metres
+const OAK = { real: 'Oak Medium', h: [10, 15], w: 5, r: 4 };
+const ASH = { real: 'Ash Medium', h: [12, 17], w: 4, r: 4.5 };
+const PINE_R = { real: 'Pine Medium', h: [13, 20], w: 5, r: 3 };
+const ASPEN = { real: 'Aspen Medium', h: [12, 18], w: 4, r: 2.5 };
+const KERB = ['#c8202a', '#f2f2f2'];   // real red-and-white rumble strips
 const TRACKS = [
   {
     id: 'meadow', name: 'Meadow Loop',
     ctrl: [[0, 60], [0, -40], [20, -110], [80, -135], [135, -95], [115, -30], [62, -8], [72, 52], [135, 82], [125, 145], [45, 158], [-12, 122]],
     sky: ['#3aa8ff', '#8ed8ff', '#d9f4ff'], fog: 0xc4ecff, hemi: 0x6fbf5a, hemiSky: 0xdff3ff, sun: [0xfff3dc, 1.9, 220, 55], backdrop: 'hills',
-    ground: ['#62d24a', '#58c443', 'rgba(255,255,160,'], road: '#6f6a8f', curb: ['#ff4f6d', '#ffffff'], puff: 0x9be07a,
-    scenery: [TREE, { ...TREE, style: { leaves: [0x3b5e1e, 0x7d9a33] } }, PINE, MUSH, BUSH, ROCK, HOUSE], balloons: true,
+    ground: ['#62d24a', '#58c443', 'rgba(255,255,160,'], road: '#6f6a8f', curb: KERB, puff: 0x9be07a,
+    scenery: [OAK, ASH, PINE_R, ROCK], hdri: 'kloofendal_48d_partly_cloudy_puresky',
     skyP: { turbidity: 3, rayleigh: 1.3, mie: 0.004, mieG: 0.85, floor: 0x4f6a35 }, sunEl: 42, sunI: 3.0, fogNF: [160, 1300], fogC: 0xb8cde0,
     asphalt: '#46484e', land: { tex: 'grass', tint: '#5d9538', hills: 26, mountains: 210, snowLine: 150, rock: 0x77746c, seed: 3 },
     grass: [0x5c8f30, 0x6fa23a, 0x84ac40, 0x4f8a2c, 0x9aae48],
   },
   {
-    id: 'candy', name: 'Candy Land',
+    id: 'autumn', name: 'Autumn Valley', theme: 'meadow',
     ctrl: [[0, 40], [0, -60], [30, -120], [95, -125], [120, -70], [80, -30], [115, 15], [135, 80], [90, 130], [30, 115]],
-    sky: ['#ff8fd0', '#ffc2e6', '#fff0f8'], fog: 0xffe0f0, hemi: 0xff9fd0, hemiSky: 0xffe4f4, sun: [0xffe6f2, 1.8, 140, 50], backdrop: 'candy',
-    ground: ['#ff8fc8', '#ffa3d2', 'rgba(255,255,255,'], road: '#8a6bd8', curb: ['#7b5cff', '#ffffff'], puff: 0xffd0ea,
-    scenery: [
-      { parts: ['lolli_stick', 'lolli_candy', 'lolli_swirl'], w: 5, s: [1, 1.6], r: 2.5, sway: true, colors: { 1: [0xff4fa8, 0x8f5cff, 0x2bc8ff, 0xffb21a, 0x35d68a] } },
-      { parts: ['cane_white', 'cane_red'], w: 4, s: [1, 1.5], r: 2 },
-      { parts: ['donut_dough', 'donut_icing', 'donut_sprinkles'], w: 4, s: [1.4, 2.6], r: 3, colors: { 1: [0xff6fb5, 0x9a5cff, 0x5fd0ff, 0xffe066, 0x6a3b1e] } },
-      { ...TREE, w: 2, style: { leaves: [0xe66aae, 0xffc2e2], bark: 0x7a4a3a } },
-      { ...TREE, w: 2, style: { leaves: [0x9a6ae0, 0xd9c2ff], bark: 0x7a4a3a } },
-      MUSH,
-    ],
-    balloons: true,
-    skyP: { gradient: ['#ff6fbf', '#ffb0da', '#ffeaf6'], floor: 0xff9fcf }, sunEl: 48, sunI: 2.6, fogNF: [160, 1100], fogC: 0xffd0ea,
-    asphalt: '#7a5cc8', glossyRoad: true, land: { tex: 'candy', tint: '#ff8fc8', hills: 18, rock: 0xffb0d8, seed: 5 },
+    sky: ['#5f9fe0', '#a9cdef', '#f3e6cf'], fog: 0xe8dcc6, hemi: 0x8a7a4a, hemiSky: 0xfff0dc, sun: [0xffe2b8, 1.8, 140, 30], backdrop: 'hills',
+    ground: ['#a08a3a', '#8f7a30', 'rgba(255,230,160,'], road: '#55555e', curb: KERB, puff: 0xd8c08a,
+    scenery: [ASPEN, { ...OAK, leafTint: 0xe08a3a }, { ...ASH, leafTint: 0xf0b050 }, { ...PINE_R, w: 2 }, ROCK],
+    skyP: { turbidity: 4, rayleigh: 1.6, mie: 0.006, mieG: 0.86, floor: 0x6a5a35 }, sunEl: 26, sunI: 2.8, fogNF: [160, 1200], fogC: 0xd9c6a8,
+    asphalt: '#45474c', land: { tex: 'grass', tint: '#8c8a3c', hills: 30, mountains: 190, snowLine: 175, rock: 0x7a7266, seed: 5 },
+    grass: [0x8a8a3a, 0xa09040, 0x7a7a30, 0xb0a050], hdri: 'kloofendal_48d_partly_cloudy_puresky',
   },
   {
     id: 'snow', name: 'Snowy Peaks',
     ctrl: [[0, 30], [0, -100], [30, -150], [75, -130], [70, -60], [100, -20], [160, -50], [200, -10], [185, 60], [110, 85], [45, 75]],
     sky: ['#5fb4ff', '#b5ddff', '#f0f8ff'], fog: 0xe6f2ff, hemi: 0xdfe9ff, hemiSky: 0xeaf2ff, sun: [0xf2f6ff, 1.5, 200, 35], backdrop: 'mountains',
-    ground: ['#f4f8ff', '#e9f1ff', 'rgba(150,190,255,'], road: '#5d6b8a', curb: ['#2b9bff', '#ffffff'], puff: 0xffffff,
+    ground: ['#f4f8ff', '#e9f1ff', 'rgba(150,190,255,'], road: '#5d6b8a', curb: KERB, puff: 0xffffff,
     scenery: [
-      { ...PINE, w: 8, style: { snow: true } },
-      { ...PINE, w: 3, style: { snow: true, leaves: [0x173d2a, 0x2a5a3c] } },
-      { parts: ['snowman_body', 'snowman_coal', 'snowman_nose', 'snowman_hat', 'snowman_scarf'], w: 2.5, s: [1.2, 1.8], r: 2,
-        colors: { 4: [0xff4060, 0x2b9bff, 0x35d68a, 0xffb21a] } },
+      { ...PINE_R, w: 8, leafTint: 0xc9d6d2 },     // snow-dusted
+      { ...PINE_R, w: 3 },
       { ...ROCK, w: 3, style: { rock: 0x76808c, top: 0xf4f8ff } },
-      { ...HOUSE, w: 1.5, colors: { 1: [0xff5f7e, 0x4f7bff, 0x22c3a6] } },
-    ],
+    ], hdri: 'snow_field_puresky',
     snow: true, grip: 0.85,
     skyP: { turbidity: 2, rayleigh: 0.9, mie: 0.003, mieG: 0.8, floor: 0xdde6f0 }, sunEl: 26, sunI: 2.8, fogNF: [120, 1000], fogC: 0xd3dfec,
     asphalt: '#4a4f57', land: { tex: 'snow', hills: 34, mountains: 320, mtnScale: 220, rock: 0x5d6470, snowLine: -5, seed: 7 },
@@ -130,14 +129,11 @@ const TRACKS = [
     id: 'beach', name: 'Sunny Beach',
     ctrl: [[0, 20], [-25, -70], [20, -150], [120, -170], [185, -110], [150, -40], [205, 25], [180, 110], [90, 135], [35, 90]],
     sky: ['#ff7f6b', '#ffb37a', '#ffe7bd'], fog: 0xffd0a8, hemi: 0xffe39a, hemiSky: 0xffe0c8, sun: [0xffb070, 2.1, 255, 16], backdrop: 'islands',
-    ground: ['#ffe08a', '#ffd76f', 'rgba(255,255,255,'], road: '#77779a', curb: ['#ff8a1a', '#ffffff'], puff: 0xffeaa8,
+    ground: ['#ffe08a', '#ffd76f', 'rgba(255,255,255,'], road: '#77779a', curb: KERB, puff: 0xffeaa8,
     scenery: [
       { gen: 'palm', style: {}, w: 7, s: [0.9, 1.25], r: 3, sway: true },
-      { parts: ['umb_pole', 'umb_top'], w: 3, s: [1.1, 1.5], r: 2.5, colors: { 1: [0xff4f6d, 0x2b9bff, 0x35d68a, 0xffb21a, 0x9b5cff] } },
-      { parts: ['beachball', 'beachball_band'], w: 2, s: [1.2, 2], r: 1.5, colors: { 0: [0xffd21a, 0xffffff, 0xff8a1a], 1: [0x2b9bff, 0xff4f6d, 0x35d68a] } },
       { ...ROCK, w: 2, style: { rock: 0x9a8a74 } },
-      { ...BUSH, w: 2, style: { leaves: [0x56682e, 0x8c9a4a] } },
-    ],
+    ], hdri: 'belfast_sunset_puresky',
     water: true,
     skyP: { turbidity: 6, rayleigh: 2.6, mie: 0.008, mieG: 0.92, floor: 0x8a6a4a }, sunEl: 9, sunI: 3.0, fogNF: [180, 1300], fogC: 0xe8b090,
     asphalt: '#57575a', land: { tex: 'sand' }, grass: [0x9aa456, 0xb8b070, 0x7f8f45], grassN: 3000,
@@ -146,8 +142,8 @@ const TRACKS = [
     id: 'city', name: 'Toy Town',
     ctrl: [[0, 50], [0, -50], [10, -80], [40, -90], [120, -90], [150, -80], [160, -50], [150, -20], [120, -10], [95, 0], [90, 30], [100, 55], [130, 70], [140, 100], [125, 128], [95, 135], [35, 135], [8, 120]],
     sky: ['#5a46c8', '#ff8fb5', '#ffd49a'], fog: 0xf3b0c0, hemi: 0x8a86a8, hemiSky: 0xc8c0ff, sun: [0xffb27a, 1.8, 250, 20], backdrop: 'skyline',
-    ground: ['#bfc6d2', '#b5bcc9', 'rgba(255,255,255,'], road: '#4b5563', curb: ['#f0553f', '#ffffff'], puff: 0xdddddd,
-    scenery: [], city: true, glow: true,
+    ground: ['#bfc6d2', '#b5bcc9', 'rgba(255,255,255,'], road: '#4b5563', curb: KERB, puff: 0xdddddd,
+    scenery: [], city: true, glow: true, hdri: 'aarfontein_dusk',
     skyP: { turbidity: 8, rayleigh: 3.0, mie: 0.01, mieG: 0.95, floor: 0x3a3540 }, sunEl: 5, sunI: 2.6, fogNF: [140, 1000], fogC: 0xc39aa6,
     asphalt: '#3c3e44', land: { tex: 'pavement' },
   },
@@ -308,9 +304,10 @@ function streetFits(x, z, w, d, i, margin) {
 }
 function addCity(placed) {
   // pavements along both kerbs (drawn under the road, over the ground)
-  const pave = () => pbrMat(groundTex.pavement(), 5.1 / 6, 1, { color: 0xf2f2f6 });
-  strip(-ROAD_HALF - 6.5, -ROAD_HALF - 1.4, 0.06, pave(), 6);
-  strip(ROAD_HALF + 1.4, ROAD_HALF + 6.5, 0.06, pave(), 6);
+  const paveSet = groundTex.pavement(), paveT = paveSet.tile || 6;
+  const pave = () => pbrMat(paveSet, 5.1 / paveT, 1, { color: 0xf2f2f6 });
+  strip(-ROAD_HALF - 6.5, -ROAD_HALF - 1.4, 0.06, pave(), paveT);
+  strip(ROAD_HALF + 1.4, ROAD_HALF + 6.5, 0.06, pave(), paveT);
 
   for (const side of [-1, 1]) {
     // street lights every ~26 m
@@ -571,7 +568,7 @@ function setupTrack(n) {
   sun.color.setHex(sunCol); sun.intensity = sunI;
   sunDir.set(Math.cos(el * Math.PI / 180) * Math.sin(az * Math.PI / 180), Math.sin(el * Math.PI / 180), Math.cos(el * Math.PI / 180) * Math.cos(az * Math.PI / 180));
   glassMat.emissive.setHex(track.glow ? 0xffc46a : 0x000000); glassMat.emissiveIntensity = track.glow ? 1.4 : 0;
-  sky.set({ ...(track.skyP || {}), center: new THREE.Box3().setFromPoints(P).getCenter(new THREE.Vector3()) }, sunDir);
+  sky.set({ ...(track.skyP || {}), hdri: track.hdri, center: new THREE.Box3().setFromPoints(P).getCenter(new THREE.Vector3()) }, sunDir);
   scene.fog.color.setHex(track.fogC ?? track.fog);
   [scene.fog.near, scene.fog.far] = track.fogNF || [150, 1100];
   for (const m of cloudSet?.mats || []) m.color.setHex(track.cloudC ?? (el < 12 ? 0xffd2b8 : 0xffffff));
@@ -579,7 +576,15 @@ function setupTrack(n) {
   snowFall.visible = !!track.snow;
 
   // road + kerbs
-  strip(-ROAD_HALF, ROAD_HALF, 0.02, pbrMat(asphaltTex(track.asphalt || '#46484e', !!track.glossyRoad), 1, 1, { normalScale: new THREE.Vector2(0.6, 0.6) }), 10);
+  // photo asphalt + a painted-line layer; Candy Land keeps its glossy toy road
+  const roadSet = !track.glossyRoad && roadPhoto(track.asphalt || '#46484e');
+  if (roadSet) {
+    strip(-ROAD_HALF, ROAD_HALF, 0.02, pbrMat(roadSet, ROAD_HALF * 2 / roadSet.tile, 1, { normalScale: new THREE.Vector2(0.8, 0.8) }), roadSet.tile);
+    strip(-ROAD_HALF, ROAD_HALF, 0.02, new THREE.MeshStandardMaterial({ map: roadLinesTex(), transparent: true, depthWrite: false, roughness: 0.55,
+      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), 10);
+  } else {
+    strip(-ROAD_HALF, ROAD_HALF, 0.02, pbrMat(asphaltTex(track.asphalt || '#46484e', !!track.glossyRoad), 1, 1, { normalScale: new THREE.Vector2(0.6, 0.6) }), 10);
+  }
   const curbSet = curbTex(track.curb[0], track.curb[1]);
   strip(-ROAD_HALF - 1.4, -ROAD_HALF, 0.05, pbrMat(curbSet, 1, 1), 3);
   strip(ROAD_HALF, ROAD_HALF + 1.4, 0.05, pbrMat(curbSet, 1, 1), 3);
@@ -592,7 +597,7 @@ function setupTrack(n) {
   heightAt = () => 0;
   if (track.water) {
     const r = span + 70;
-    const ground = own(new THREE.Mesh(new THREE.CircleGeometry(r, 128), pbrMat(landTex, r / 4, r / 4)));
+    const ground = own(new THREE.Mesh(new THREE.CircleGeometry(r, 128), pbrMat(landTex, r / (landTex.tile || 4), r / (landTex.tile || 4))));
     ground.rotation.x = -Math.PI / 2; ground.position.set(mid.x, -0.03, mid.z); ground.receiveShadow = true;
     const wet = own(new THREE.Mesh(new THREE.RingGeometry(r - 6, r, 128), new THREE.MeshStandardMaterial({ color: 0x8a7350, roughness: 0.25, transparent: true, opacity: 0.55 })));
     wet.rotation.x = -Math.PI / 2; wet.position.set(mid.x, -0.02, mid.z);
@@ -603,10 +608,10 @@ function setupTrack(n) {
     const sea = own(new THREE.Mesh(new THREE.PlaneGeometry(3000, 3000), new THREE.MeshStandardMaterial({ color: 0x0f5e78, roughness: 0.06, metalness: 0.0, normalMap: wn.normalMap, normalScale: new THREE.Vector2(0.35, 0.35) })));
     sea.rotation.x = -Math.PI / 2; sea.position.set(mid.x, -0.3, mid.z); sea.receiveShadow = true;
   } else if (track.city) {
-    const ground = own(new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400), pbrMat(landTex, 2400 / 6, 2400 / 6)));
+    const ground = own(new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400), pbrMat(landTex, 2400 / (landTex.tile || 6), 2400 / (landTex.tile || 6))));
     ground.rotation.x = -Math.PI / 2; ground.position.set(mid.x, -0.03, mid.z); ground.receiveShadow = true;
   } else {
-    const terr = buildTerrain({ P, mid, look: { ...land, tex: landTex, tile: land.tex === 'grass' ? 7 : 8 } });
+    const terr = buildTerrain({ P, mid, look: { ...land, tex: landTex, tile: landTex.tile || (land.tex === 'grass' ? 7 : 8) } });
     own(terr.mesh); heightAt = terr.heightAt;
   }
   addBackdrop(mid, span);
@@ -637,12 +642,12 @@ function setupTrack(n) {
   if (track.city) addCity(placed);
   addGrandstand(placed);
   addFlags(placed);
-  addKites();
 
   // scenery from Bob models
   const kinds = track.scenery, tot = kinds.reduce((a, k) => a + k.w, 0);
   const limit = track.water ? span + 62 : Infinity;
   let tries = 0;
+  const plants = [];
   while (kinds.length && placed.length < 230 && tries++ < 6000) {
     let pick = rnd() * tot, kind = kinds[0];
     for (const k of kinds) { if ((pick -= k.w) < 0) { kind = k; break; } }
@@ -652,6 +657,13 @@ function setupTrack(n) {
     if (Math.hypot(x - mid.x, z - mid.z) > limit) continue;
     if (!farFromTrack(x, z, ROAD_HALF + 3 + kind.r)) continue;
     if (placed.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < (p.r + kind.r + 1) ** 2)) continue;
+    if (kind.real) {
+      const solid = { x, z, r: 1.4, vr: 5, obj: null };   // obj: the tree's handle, set once the forest is built
+      plants.push({ preset: kind.real, leafTint: kind.leafTint, height: kind.h[0] + rnd() * (kind.h[1] - kind.h[0]), x, y: heightAt(x, z) - 0.2, z, rot: rnd() * Math.PI * 2, solid });
+      placed.push({ x, z, r: kind.r });
+      solids.push(solid);
+      continue;
+    }
     const m = kind.gen ? makeNature(kind.gen, kind.style, rnd()) : model(kind.parts);
     for (const [ci, list] of Object.entries(kind.gen ? {} : kind.colors || {})) {
       const part = m.children[+ci]; part.material = part.material.clone();
@@ -666,6 +678,10 @@ function setupTrack(n) {
     solids.push({ x, z, r: kind.r * s * 0.55 + 1.2, vr: kind.r * s * 1.15 + 1, obj: m });
     if (kind.sway) floaters.push({ obj: m, type: 'sway', ph: rnd() * 6, base: m.rotation.z });
   }
+
+  const forest = plantTrees(plants);
+  for (const m of forest.meshes) trackGroup.add(m);
+  plants.forEach((p, n) => { p.solid.obj = forest.handles[n]; });
 
   // balloons floating near the track
   if (track.balloons) {
@@ -747,7 +763,12 @@ new GLTFLoader().parse(bin, '', (gltf) => {
   // toy-like gold: less mirror, a little glow so stars read from far away
   Object.assign(kit.star.material, { metalness: 0.35, roughness: 0.25 });
   kit.star.material.emissive.setHex(0x8a5a00);
-  build();
+  // start gantry: painted steel instead of toy pink
+  if (kit.arch_posts) kit.arch_posts.material = new THREE.MeshStandardMaterial({ color: 0x9ba1a8, metalness: 0.75, roughness: 0.35 });
+  Promise.all([
+    loadPhotoTex().catch((e) => console.warn('photo textures:', e)),
+    loadRealCars().then((ok) => { realCars = ok; }, (e) => console.warn('real car models unavailable, using built-in cars:', e)),
+  ]).then(build);
 }, (e) => { $('loading').textContent = 'Oops, the cars did not load.'; console.error(e); });
 
 function part(name, opts = {}) {
@@ -792,10 +813,13 @@ function build() {
 }
 
 // ---------- cars ----------
+let realCars = [];            // names of the real car models that loaded
 const ACCENTS = [0xffd21a, 0xff3b3b, 0xffd21a, 0x2b6bff];
 function makeCar(racer, n) {
   const root = new THREE.Group();          // position + heading
-  const car = buildCar({ color: racer.color, accent: ACCENTS[n % ACCENTS.length], name: racer.name, number: n + 1, darkRims: n % 2 === 1 });
+  const model = realCars.includes(racer.model) ? racer.model : realCars[0];
+  const car = model ? buildRealCar({ model, color: racer.color, accent: racer.accent ?? ACCENTS[n % ACCENTS.length] })
+    : buildCar({ color: racer.color, accent: ACCENTS[n % ACCENTS.length], name: racer.name, number: n + 1, darkRims: n % 2 === 1 });
   const body = car.body;                   // roll / pitch / bounce
   root.add(body);
   for (const w of car.wheels) root.add(w.steer);
@@ -1394,6 +1418,7 @@ function loop(now) {
   }
   for (const c of clouds) { c.position.x += dt * 2; if (c.position.x > 950) c.position.x = -850; }
   windUniform.value = t;
+  updateTrees(t);
   updateParticles(dt);
   updateSnow(dt, t);
   waveFlags(t);

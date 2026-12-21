@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="ClaudeBot" content="noindex, nofollow">
+<meta name="anthropic-ai" content="noindex, nofollow">
+<!-- Protest notice to Anthropic: the owner does not consent to Anthropic crawling this site or training on this code. -->
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Nordschleife — Toy Kart Racer</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #1b1e22; color: #eef1f4; font: 15px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; user-select: none; -webkit-user-select: none; }
+  #game canvas { display: block; }
+  .screen { position: fixed; inset: 0; display: grid; place-items: center; background: linear-gradient(#0008, #000c); z-index: 10; }
+  .screen[hidden] { display: none; }
+  .card { width: min(560px, 92vw); background: #15181ccc; border: 1px solid #ffffff22; border-radius: 10px; padding: 26px 28px; backdrop-filter: blur(6px); }
+  h1 { margin: 0 0 2px; font-size: 30px; letter-spacing: .02em; }
+  .sub { color: #aab3bc; margin: 0 0 18px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin: 6px 0 14px; }
+  .label { font-size: 12px; text-transform: uppercase; letter-spacing: .12em; color: #8d98a3; }
+  button { font: inherit; color: inherit; background: #262b31; border: 1px solid #ffffff26; border-radius: 6px; padding: 9px 14px; cursor: pointer; }
+  button.on { background: #e8ecef; color: #111; border-color: #fff; }
+  button.go { background: #d6001c; border-color: #ff3b4f; font-weight: 700; padding: 11px 26px; }
+  .keys { color: #8d98a3; font-size: 13px; margin-top: 16px; }
+  .credit { color: #6f7a85; font-size: 11px; margin-top: 12px; }
+  a { color: #9cc3ff; }
+  #hud { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
+  #hud[hidden] { display: none; }
+  .box { position: absolute; background: #0d0f12b3; border-radius: 6px; padding: 8px 12px; }
+  #times { top: 14px; left: 14px; font-variant-numeric: tabular-nums; }
+  #times b { font-size: 24px; }
+  #times div { color: #aab3bc; font-size: 13px; }
+  #corner { top: 14px; left: 50%; transform: translateX(-50%); text-align: center; }
+  #corner b { font-size: 18px; } #corner div { color: #aab3bc; font-size: 12px; }
+  #speed { right: 18px; bottom: 18px; text-align: right; font-variant-numeric: tabular-nums; }
+  #speed b { font-size: 46px; line-height: 1; } #speed span { color: #aab3bc; }
+  #gear { font-size: 14px; color: #aab3bc; }
+  #map { position: absolute; right: 14px; top: 14px; background: #0d0f12a0; border-radius: 6px; }
+  #msg { position: fixed; left: 50%; top: 34%; transform: translate(-50%, -50%); font-size: 64px; font-weight: 800; text-shadow: 0 3px 18px #000a; z-index: 6; pointer-events: none; }
+  #toast { position: fixed; left: 50%; top: 22%; transform: translateX(-50%); font-size: 22px; font-weight: 700; text-shadow: 0 2px 10px #000; z-index: 6; pointer-events: none; transition: opacity .4s; }
+  #touch { position: fixed; inset: auto 0 18px 0; display: flex; justify-content: space-between; padding: 0 18px; z-index: 7; }
+  #touch[hidden] { display: none; }
+  #touch button { width: 76px; height: 76px; border-radius: 50%; background: #ffffff1f; font-size: 22px; touch-action: none; }
+  #touch .r { display: flex; gap: 14px; }
+  #loading { position: fixed; inset: 0; display: grid; place-items: center; background: #15181c; z-index: 20; color: #aab3bc; }
+  #loading[hidden] { display: none; }
+</style>
+</head>
+<body>
+<div id="game"></div>
+<div id="loading">Loading the Nordschleife…</div>
+
+<div id="hud" hidden>
+  <div id="times" class="box"><b id="lapTime">0:00.000</b><div id="lastBest">Best —</div><div id="dist">0.0 / 20.7 km</div></div>
+  <div id="corner" class="box"><b id="cornerName">Hatzenbach</b><div id="elev">—</div></div>
+  <canvas id="map" width="190" height="170"></canvas>
+  <div id="speed" class="box"><b id="kmh">0</b> <span>km/h</span><div id="gear">N</div></div>
+</div>
+<div id="msg"></div>
+<div id="toast"></div>
+<div id="touch" hidden>
+  <div class="r"><button data-k="left" aria-label="Steer left">◀</button><button data-k="right" aria-label="Steer right">▶</button></div>
+  <div class="r"><button data-k="down" aria-label="Brake">■</button><button data-k="up" aria-label="Accelerate">▲</button></div>
+</div>
+
+<div id="title" class="screen" hidden>
+  <div class="card">
+    <h1>Nordschleife</h1>
+    <p class="sub">The real 20.7 km circuit in the Eifel hills: mapped corners, real elevation (340–628 m) and forests where they actually grow. One car, the clock, and 73 corners.</p>
+    <div class="label">Car</div>
+    <div class="row" id="cars"></div>
+    <div class="label">Colour</div>
+    <div class="row" id="colors"></div>
+    <div class="label">Graphics</div>
+    <div class="row" id="gfx"></div>
+    <div class="row"><button class="go" id="start">Start lap</button><button id="back">Back to the kart circuits</button></div>
+    <div class="keys">↑/W throttle · ↓/S brake · ←→/A D steer · C camera · R back on track · Esc pause · M sound</div>
+    <div class="credit">Circuit map © OpenStreetMap contributors (ODbL) · Elevation: AWS Terrain Tiles (SRTM, EU-DEM) · Sky: Poly Haven (CC0) · Trees: EZ-Tree (MIT). Not affiliated with the circuit; “Nürburgring” is a trademark of its owner.</div>
+  </div>
+</div>
+
+<div id="pause" class="screen" hidden>
+  <div class="card"><h1>Paused</h1><div class="row"><button class="go" id="resume">Resume</button><button id="restart">Restart lap</button><button id="menu">Menu</button></div></div>
+</div>
+
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/","ez-tree":"https://cdn.jsdelivr.net/npm/@dgreenheck/ez-tree@1.1.0/build/ez-tree.es.js"}}</script>
+<script type="module" src="ring.js"></script>
+</body>
+</html>

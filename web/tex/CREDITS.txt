@@ -1,0 +1,2 @@
+Ground and road textures from Poly Haven (https://polyhaven.com), CC0 / public domain:
+asphalt_pit_lane, leafy_grass, snow_02, coast_sand_01, pavement_02 (resized and recompressed for the web).

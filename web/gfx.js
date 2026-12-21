@@ -1,6 +1,7 @@
 // Rendering helpers: noise, procedural PBR textures, physical sky + reflections, post-processing.
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
@@ -93,6 +94,87 @@ export function pbrCopy(set, rx, ry) {
   return o;
 }
 
+// ---------- photo textures (Poly Haven, CC0; see tex/CREDITS.txt) ----------
+// Loaded once before the first track is built. Each ground falls back to its procedural recipe if a file fails.
+const PHOTO = { asphalt: 'asphalt_pit_lane', grass: 'leafy_grass', snow: 'snow_02', sand: 'coast_sand_01', pavement: 'pavement_02' };
+const PHOTO_TILE = { asphalt: 3.5, grass: 3, snow: 4, sand: 3, pavement: 2.6 };   // metres covered by one tile
+const PHOTO_ROUGH_MIN = { asphalt: 0.5, grass: 0.88, snow: 0.45, sand: 0.85, pavement: 0.6 };   // no glossy sheen on grass and sand
+const photoImg = {};
+export async function loadPhotoTex(base = 'tex/') {
+  const load = (src) => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error(src)); i.src = src; });
+  const jobs = [];
+  for (const [kind, id] of Object.entries(PHOTO)) {
+    const im = photoImg[kind] = {};
+    for (const m of ['diff', 'nor', 'rough']) jobs.push(load(`${base}${id}_${m}.jpg`).then((img) => { im[m] = img; }));
+  }
+  const res = await Promise.allSettled(jobs);
+  const bad = res.filter((r) => r.status === 'rejected');
+  if (bad.length) console.warn('photo textures missing, using procedural ones:', bad.map((r) => r.reason.message));
+}
+const imgTex = (img, srgb, aniso = 8) => {
+  const t = new THREE.Texture(img);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = aniso;
+  t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.needsUpdate = true;
+  return t;
+};
+// tint: pull the photo's colour toward a track colour (amt 0-1) while keeping its detail; gain: brighten/darken
+function photoSet(kind, { tint, amt = 0, gain = 1 } = {}) {
+  const im = photoImg[kind];
+  if (!im?.diff || !im.nor || !im.rough) return null;
+  const key = `photo:${kind}:${tint}:${amt}:${gain}`;
+  if (texCache.has(key)) return texCache.get(key);
+  let shared = texCache.get(`photo:${kind}`);
+  if (!shared) {
+    // roughness remapped to [min, 1]
+    const lo = PHOTO_ROUGH_MIN[kind] ?? 0, w = im.rough.width, h = im.rough.height, c = document.createElement('canvas'); c.width = w; c.height = h;
+    const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im.rough, 0, 0);
+    const d = g.getImageData(0, 0, w, h), px = d.data;
+    for (let i = 0; i < px.length; i += 4) px[i] = px[i + 1] = px[i + 2] = 255 * lo + px[i + 1] * (1 - lo);
+    g.putImageData(d, 0, 0);
+    const rough = new THREE.CanvasTexture(c); rough.wrapS = rough.wrapT = THREE.RepeatWrapping; rough.anisotropy = 8; rough.colorSpace = THREE.NoColorSpace;
+    texCache.set(`photo:${kind}`, shared = { normalMap: imgTex(im.nor, false), roughnessMap: rough });
+  }
+  let map;
+  if ((tint && amt > 0) || gain !== 1) {
+    const w = im.diff.width, h = im.diff.height, c = document.createElement('canvas'); c.width = w; c.height = h;
+    const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im.diff, 0, 0);
+    const d = g.getImageData(0, 0, w, h), px = d.data;
+    let mean = 0;
+    for (let i = 0; i < px.length; i += 4) mean += px[i] * 0.299 + px[i + 1] * 0.587 + px[i + 2] * 0.114;
+    mean /= px.length / 4;
+    const t = tint ? hexRGB(tint) : [0, 0, 0], a = tint ? amt : 0;
+    for (let i = 0; i < px.length; i += 4) {
+      const l = (px[i] * 0.299 + px[i + 1] * 0.587 + px[i + 2] * 0.114) / mean;
+      for (let k = 0; k < 3; k++) px[i + k] = (px[i + k] + (t[k] * l - px[i + k]) * a) * gain;
+    }
+    g.putImageData(d, 0, 0);
+    map = new THREE.CanvasTexture(c); map.wrapS = map.wrapT = THREE.RepeatWrapping; map.anisotropy = 8; map.colorSpace = THREE.SRGBColorSpace;
+  } else map = imgTex(im.diff, true);
+  const set = { map, ...shared, tile: PHOTO_TILE[kind], photo: true };
+  texCache.set(key, set);
+  return set;
+}
+// Photo asphalt for the road, tinted to the track's road colour. Lane lines come from roadLinesTex().
+export const roadPhoto = (tint) => photoSet('asphalt', { tint, amt: 0.6 });
+// Lane paint on a transparent layer (u across the 14 m road, v along 10 m): solid edges, dashed centre, a bit worn
+export function roadLinesTex() {
+  if (texCache.has('roadLines')) return texCache.get('roadLines');
+  const W = 512, H = 256, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d'), d = g.createImageData(W, H), px = d.data;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const u = x / W, v = y / H;
+    const edge = (u > 0.035 && u < 0.06) || (u > 0.94 && u < 0.965), dash = Math.abs(u - 0.5) < 0.011 && v < 0.5;
+    if (!edge && !dash) continue;
+    const worn = fbm(u * 30, v * 20, 3, 7, 30, 20) > 0.68 ? 0.45 : 0;
+    const a = Math.max(0, 0.85 + 0.15 * fbm(u * 60, v * 40, 2, 9, 60, 40) - worn - (hash2(x, y, 3) > 0.93 ? 0.5 : 0));
+    const j = (y * W + x) * 4; px[j] = 236; px[j + 1] = 234; px[j + 2] = 226; px[j + 3] = a * 255;
+  }
+  g.putImageData(d, 0, 0);
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; t.colorSpace = THREE.SRGBColorSpace;
+  texCache.set('roadLines', t);
+  return t;
+}
+
 // Road asphalt: u across the road (14 m), v along (10 m)
 export function asphaltTex(tint, glossy) {
   const base = hexRGB(tint);
@@ -127,6 +209,7 @@ export function curbTex(c1, c2) {
 // Ground recipes (each tile covers a few metres; tiled many times)
 export const groundTex = {
   grass: (tint = '#5f9a3a') => {
+    const ph = photoSet('grass', { tint, amt: 0.8, gain: 0.92 }); if (ph) return ph;
     const base = hexRGB(tint);
     return pbr(`grass${tint}`, 512, (u, v, o, x, y) => {
       const n1 = fbm(u * 6, v * 6, 4, 21, 6, 6), n2 = vnoise(u * 128, v * 128, 22, 128, 128), n3 = vnoise(u * 48, v * 48, 23, 48, 48), g = hash2(x, y, 24);
@@ -138,7 +221,7 @@ export const groundTex = {
       o.c = c; o.r = 0.92; o.h = n2 * 0.5 + g * 0.5;
     }, { normal: 3 });
   },
-  snow: () => pbr('snow', 512, (u, v, o, x, y) => {
+  snow: () => photoSet('snow', { tint: '#f2f6ff', amt: 0.3, gain: 1.12 }) || pbr('snow', 512, (u, v, o, x, y) => {
     const n1 = fbm(u * 5, v * 5, 4, 31, 5, 5), ripple = Math.sin((u * 8 + fbm(u * 3, v * 3, 3, 32, 3, 3) * 2) * Math.PI * 2) * 0.5 + 0.5, g = hash2(x, y, 33);
     const k = 0.9 + n1 * 0.12;
     o.c = [236 * k, 242 * k, 252 * Math.min(1.05, k + 0.04)];
@@ -146,6 +229,7 @@ export const groundTex = {
     if (g > 0.995) o.c = [255, 255, 255];
   }, { normal: 1.5 }),
   sand: (tint = '#e9cf98') => {
+    const ph = photoSet('sand', { tint, amt: 0.6 }); if (ph) return ph;
     const base = hexRGB(tint);
     return pbr(`sand${tint}`, 512, (u, v, o, x, y) => {
       const warp = fbm(u * 4, v * 4, 3, 41, 4, 4), ripple = Math.sin((v * 14 + warp * 2.5) * Math.PI * 2) * 0.5 + 0.5, g = hash2(x, y, 42);
@@ -164,7 +248,7 @@ export const groundTex = {
       o.c = c; o.r = g > 0.985 ? 0.12 : 0.4; o.h = cell * 0.7 + g * 0.3;
     }, { normal: 2 });
   },
-  pavement: () => pbr('pavement', 512, (u, v, o, x, y) => {
+  pavement: () => photoSet('pavement', { tint: '#c9cbd2', amt: 0.45, gain: 1.05 }) || pbr('pavement', 512, (u, v, o, x, y) => {
     const N = 4, su = u * N, sv = v * N, iu = Math.floor(su), iv = Math.floor(sv), fu = su - iu, fv = sv - iv;
     const joint = Math.min(fu, 1 - fu, fv, 1 - fv) < 0.015;
     const slab = 0.92 + hash2(iu, iv, 61) * 0.12, n1 = fbm(u * 8, v * 8, 4, 62, 8, 8), g = hash2(x, y, 63);
@@ -195,6 +279,16 @@ export function createSky(renderer, scene) {
   dome.frustumCulled = false; scene.add(dome); envScene.add(envDome);
   const pmrem = new THREE.PMREMGenerator(renderer);
   let envRT = null;
+  let hdriToken = 0;
+  const hdriCache = new Map();
+  const loadHdri = (id) => {
+    if (!hdriCache.has(id)) hdriCache.set(id, new RGBELoader().loadAsync(`hdri/${id}_1k.hdr`).then((tex) => {
+      tex.mapping = THREE.EquirectangularReflectionMapping;
+      const rt = pmrem.fromEquirectangular(tex); tex.dispose();
+      return rt;
+    }).catch((e) => { console.warn('hdri', id, e); return null; }));
+    return hdriCache.get(id);
+  };
   const sunPos = new THREE.Vector3();
   return {
     sky,
@@ -225,6 +319,9 @@ export function createSky(renderer, scene) {
       envRT?.dispose();
       envRT = pmrem.fromScene(envScene, 0.03, 0.1, 5000);
       scene.environment = envRT.texture;
+      // a real photographed sky (Poly Haven HDRI) for lighting and reflections, when the track names one
+      const token = ++hdriToken;
+      if (p.hdri) loadHdri(p.hdri).then((rt) => { if (token === hdriToken && rt) scene.environment = rt.texture; });
     },
   };
 }
